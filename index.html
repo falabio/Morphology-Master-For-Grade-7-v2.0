@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Morpho-Interceptor v2.0</title>
+    <style>
+        :root {
+            --bg: #020617;
+            --turret: #3b82f6;
+            --enemy: #1e293b;
+            --highlight: #60a5fa;
+            --success: #22c55e;
+            --fail: #ef4444;
+            --text: #f8fafc;
+        }
+
+        body {
+            font-family: 'Courier New', Courier, monospace;
+            background-color: var(--bg);
+            color: var(--text);
+            margin: 0;
+            overflow: hidden;
+            user-select: none;
+            touch-action: manipulation;
+        }
+
+        #game-canvas {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .hud {
+            position: absolute;
+            top: 0;
+            width: 100%;
+            padding: 1rem 2rem;
+            display: flex;
+            justify-content: space-between;
+            box-sizing: border-box;
+            background: rgba(15, 23, 42, 0.8);
+            border-bottom: 2px solid var(--turret);
+            z-index: 100;
+        }
+
+        .hud-item {
+            text-align: center;
+        }
+
+        .hud-label {
+            font-size: 0.7rem;
+            color: var(--highlight);
+            text-transform: uppercase;
+        }
+
+        .hud-value {
+            font-size: 1.5rem;
+            font-weight: bold;
+        }
+
+        #target-box {
+            position: absolute;
+            top: 80px;
+            background: rgba(30, 41, 59, 0.9);
+            padding: 1rem 2rem;
+            border: 2px solid var(--highlight);
+            border-radius: 4px;
+            text-align: center;
+            max-width: 80%;
+            z-index: 90;
+        }
+
+        #target-text {
+            font-size: 1.4rem;
+            font-weight: bold;
+            color: var(--text);
+        }
+
+        .enemy {
+            position: absolute;
+            padding: 0.8rem 1.2rem;
+            background: var(--enemy);
+            border: 1px solid var(--highlight);
+            border-radius: 4px;
+            cursor: crosshair;
+            transition: transform 0.1s;
+            white-space: nowrap;
+            color: #cbd5e1;
+            font-weight: bold;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.5);
+        }
+
+        .enemy:active {
+            transform: scale(0.9);
+        }
+
+        #shield-container {
+            position: absolute;
+            bottom: 20px;
+            width: 200px;
+            height: 10px;
+            background: #334155;
+            border-radius: 5px;
+            overflow: hidden;
+        }
+
+        #shield-fill {
+            height: 100%;
+            background: var(--success);
+            width: 100%;
+            transition: width 0.3s ease, background 0.3s ease;
+        }
+
+        #shield-label {
+            position: absolute;
+            bottom: 35px;
+            font-size: 0.8rem;
+            color: var(--success);
+        }
+
+        .overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: var(--bg);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 1000;
+            text-align: center;
+        }
+
+        button {
+            padding: 1rem 3rem;
+            font-size: 1.5rem;
+            background: var(--turret);
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            margin-top: 2rem;
+            font-family: inherit;
+        }
+
+        button:hover {
+            background: var(--highlight);
+        }
+
+        .hidden { display: none !important; }
+
+        /* Animations */
+        @keyframes explode {
+            0% { transform: scale(1); opacity: 1; }
+            100% { transform: scale(2); opacity: 0; }
+        }
+
+        .exploding {
+            animation: explode 0.3s forwards;
+            pointer-events: none;
+        }
+
+        #laser-beam {
+            position: absolute;
+            background: var(--highlight);
+            width: 2px;
+            pointer-events: none;
+            z-index: 50;
+            box-shadow: 0 0 10px var(--highlight);
+        }
+    </style>
+</head>
+<body>
+
+    <div id="game-canvas">
+        <div class="hud">
+            <div class="hud-item">
+                <div class="hud-label">Score</div>
+                <div id="score" class="hud-value">0</div>
+            </div>
+            <div class="hud-item">
+                <div class="hud-label">Phase</div>
+                <div id="phase" class="hud-value">1</div>
+            </div>
+            <div class="hud-item">
+                <div class="hud-label">Threat Level</div>
+                <div id="threat" class="hud-value">LOW</div>
+            </div>
+        </div>
+
+        <div id="target-box">
+            <div class="hud-label">Intercept Target:</div>
+            <div id="target-text">LOADING...</div>
+        </div>
+
+        <div id="shield-label">BASE SHIELDS</div>
+        <div id="shield-container">
+            <div id="shield-fill"></div>
+        </div>
+
+        <div id="laser-beam" class="hidden"></div>
+
+        <!-- Screens -->
+        <div id="start-screen" class="overlay">
+            <h1 style="font-size: 3rem; color: var(--highlight);">MORPHO-INTERCEPTOR</h1>
+            <p style="max-width: 400px; line-height: 1.6;">Incoming words must be deconstructed. Fire at the correct definitions to save the base.</p>
+            <p style="color: var(--fail);">CRITICAL: Missed targets deplete shields.</p>
+            <button onclick="initGame()">ENGAGE</button>
+        </div>
+
+        <div id="end-screen" class="overlay hidden">
+            <h1 id="end-title">BASE COMPROMISED</h1>
+            <p id="end-stats"></p>
+            <button onclick="location.reload()">REBOOT SYSTEM</button>
+        </div>
+    </div>
+
+    <script>
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        
+        function playTone(freq, type, dur, vol) {
+            const osc = audioCtx.createOscillator();
+            const g = audioCtx.createGain();
+            osc.type = type;
+            osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+            g.gain.setValueAtTime(vol, audioCtx.currentTime);
+            g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + dur);
+            osc.connect(g);
+            g.connect(audioCtx.destination);
+            osc.start();
+            osc.stop(audioCtx.currentTime + dur);
+        }
+
+        const sfx = {
+            fire: () => playTone(800, 'square', 0.1, 0.05),
+            hit: () => playTone(200, 'sawtooth', 0.2, 0.1),
+            dmg: () => playTone(100, 'sine', 0.4, 0.2),
+            win: () => {
+                [440, 554, 659, 880].forEach((f, i) => setTimeout(() => playTone(f, 'sine', 0.5, 0.1), i * 150));
+            }
+        };
+
+        const state = {
+            score: 0,
+            phase: 1,
+            shields: 100,
+            active: false,
+            target: null,
+            spawnRate: 3000,
+            speed: 1.2,
+            lastSpawn: 0,
+            enemies: [],
+            threats: [
+                { id: "dict", q: "DICT", a: "Speak", options: ["Speak", "Believe", "Time", "Good"] },
+                { id: "cred", q: "CRED", a: "Believe", options: ["Believe", "Under", "Around", "Good"] },
+                { id: "chron", q: "CHRON", a: "Time", options: ["Water", "Time", "Throw", "Against"] },
+                { id: "bene", q: "BENE", a: "Good", options: ["Bad", "Good", "Between", "Small"] },
+                { id: "mal", q: "MAL", a: "Bad", options: ["Bad", "Good", "Over", "Against"] },
+                { id: "ject", q: "JECT", a: "Throw", options: ["Throw", "Pull", "Lead", "Look"] },
+                { id: "anti", q: "ANTI-", a: "Against", options: ["Between", "Under", "Around", "Against"] },
+                { id: "sub", q: "SUB-", a: "Under", options: ["Under", "Over", "Good", "Against"] },
+                { id: "circum", q: "CIRCUM-", a: "Around", options: ["Around", "Over", "Under", "Between"] },
+                { id: "inter", q: "INTER-", a: "Between", options: ["Around", "Over", "Between", "Inside"] }
+            ],
+            complexThreats: [
+                { q: "Contradiction", a: "Speak Against", options: ["Speak Against", "Believe Time", "Throw Around", "Good State"] },
+                { q: "Chronological", a: "Time Order", options: ["Study Color", "Time Order", "Under Water", "Full Malice"] },
+                { q: "Benefactor", a: "Good Doer", options: ["Good Doer", "Bad Speaker", "Time Machine", "Water Lover"] },
+                { q: "Circumscribe", a: "Draw Around", options: ["Draw Around", "Speak Under", "Believe All", "Throw Out"] },
+                { q: "Hyperactive", a: "Over Active", options: ["Under Active", "Over Active", "Study Action", "Against Action"] },
+                { q: "Incredible", a: "Unbelievable", options: ["Very Good", "Unbelievable", "Full Time", "Throw In"] },
+                { q: "Malicious", a: "Bad Intent", options: ["Good Intent", "Bad Intent", "Study Intent", "Against Intent"] }
+            ],
+            contextThreats: [
+                { q: "The story was in_____; no one believed her.", a: "CREDIBLE", options: ["CREDIBLE", "DICTED", "JECTED", "CHRONIC"] },
+                { q: "The doctor gave him an _____biotic.", a: "ANTI", options: ["SUB", "ANTI", "HYPER", "INTER"] },
+                { q: "The computer had a _____function.", a: "MAL", options: ["BENE", "MAL", "CHRON", "DICT"] },
+                { q: "The pilot had to _____ject from the jet.", a: "E", options: ["E", "SUB", "CON", "PRO"] },
+                { q: "It's impossible to _____navigate in one day.", a: "CIRCUM", options: ["INTER", "SUB", "CIRCUM", "HYPER"] }
+            ]
+        };
+
+        function initGame() {
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            state.active = true;
+            document.getElementById('start-screen').classList.add('hidden');
+            setNewTarget();
+            gameLoop();
+        }
+
+        function setNewTarget() {
+            let pool;
+            if (state.score < 150) {
+                pool = state.threats;
+                state.phase = 1;
+                state.speed = 1.2;
+                state.spawnRate = 3500;
+                document.getElementById('threat').innerText = "LOW";
+            } else if (state.score < 400) {
+                pool = state.complexThreats;
+                state.phase = 2;
+                state.speed = 1.8;
+                state.spawnRate = 2800;
+                document.getElementById('threat').innerText = "MEDIUM";
+            } else {
+                pool = state.contextThreats;
+                state.phase = 3;
+                state.speed = 2.4;
+                state.spawnRate = 2200;
+                document.getElementById('threat').innerText = "CRITICAL";
+            }
+
+            document.getElementById('phase').innerText = state.phase;
+            const rand = pool[Math.floor(Math.random() * pool.length)];
+            state.target = rand;
+            document.getElementById('target-text').innerText = rand.q;
+        }
+
+        function spawnEnemy() {
+            const container = document.getElementById('game-canvas');
+            const el = document.createElement('div');
+            el.className = 'enemy';
+            
+            // Pick a random option from the current target
+            const text = state.target.options[Math.floor(Math.random() * state.target.options.length)];
+            el.innerText = text;
+            
+            const x = Math.random() * (window.innerWidth - 150);
+            el.style.left = x + 'px';
+            el.style.top = '-50px';
+            
+            const enemyObj = {
+                el: el,
+                y: -50,
+                text: text,
+                isCorrect: text === state.target.a
+            };
+            
+            el.onclick = (e) => handleShot(enemyObj, e);
+            
+            container.appendChild(el);
+            state.enemies.push(enemyObj);
+        }
+
+        function handleShot(enemy, event) {
+            if (!state.active) return;
+            sfx.fire();
+            
+            // Laser effect
+            const laser = document.getElementById('laser-beam');
+            laser.classList.remove('hidden');
+            laser.style.height = (window.innerHeight - event.clientY) + 'px';
+            laser.style.left = event.clientX + 'px';
+            laser.style.bottom = '0px';
+            setTimeout(() => laser.classList.add('hidden'), 50);
+
+            if (enemy.isCorrect) {
+                sfx.hit();
+                state.score += 20;
+                enemy.el.classList.add('exploding');
+                enemy.el.style.background = "var(--success)";
+                
+                // Clear all correct enemies of this type
+                setTimeout(() => {
+                    removeEnemy(enemy);
+                    setNewTarget();
+                }, 300);
+            } else {
+                sfx.dmg();
+                state.score = Math.max(0, state.score - 10);
+                state.shields -= 10;
+                enemy.el.classList.add('exploding');
+                enemy.el.style.background = "var(--fail)";
+                setTimeout(() => removeEnemy(enemy), 300);
+                updateShields();
+            }
+            document.getElementById('score').innerText = state.score;
+        }
+
+        function removeEnemy(enemy) {
+            if (enemy.el && enemy.el.parentNode) {
+                enemy.el.parentNode.removeChild(enemy.el);
+            }
+            state.enemies = state.enemies.filter(e => e !== enemy);
+        }
+
+        function updateShields() {
+            const fill = document.getElementById('shield-fill');
+            fill.style.width = state.shields + '%';
+            if (state.shields < 40) {
+                fill.style.background = "var(--fail)";
+                document.getElementById('shield-label').style.color = "var(--fail)";
+            }
+            if (state.shields <= 0) endGame("BASE DESTROYED");
+        }
+
+        function endGame(reason) {
+            state.active = false;
+            document.getElementById('end-screen').classList.remove('hidden');
+            document.getElementById('end-title').innerText = reason;
+            document.getElementById('end-stats').innerText = `Final Score: ${state.score} | Phase Reached: ${state.phase}`;
+        }
+
+        function gameLoop(time) {
+            if (!state.active) return;
+
+            // Spawning
+            if (time - state.lastSpawn > state.spawnRate) {
+                spawnEnemy();
+                state.lastSpawn = time;
+            }
+
+            // Movement
+            state.enemies.forEach(enemy => {
+                enemy.y += state.speed;
+                enemy.el.style.top = enemy.y + 'px';
+
+                // Hit bottom
+                if (enemy.y > window.innerHeight - 80) {
+                    if (enemy.isCorrect) {
+                        state.shields -= 20;
+                        sfx.dmg();
+                        updateShields();
+                    }
+                    removeEnemy(enemy);
+                }
+            });
+
+            requestAnimationFrame(gameLoop);
+        }
+
+    </script>
+</body>
+</html>
